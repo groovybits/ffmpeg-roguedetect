@@ -116,6 +116,10 @@ clang -std=c17 -Wall -Wextra -Werror -I"$tree" test_push.c \
 ./test_push
 ```
 
+## Development
+
+I used AI to generate the C implementation, tests and documentation from my detection rules.
+
 ## License
 
 Copyright (c) 2026 Christi Kennedy. [LGPL-2.1-or-later](LICENSE). See [NOTICE](NOTICE) for copyright and license notices.
