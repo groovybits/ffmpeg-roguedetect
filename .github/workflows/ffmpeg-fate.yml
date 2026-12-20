@@ -33,6 +33,9 @@ jobs:
           git apply ../source/roguedetect-master.patch
           cmp libavfilter/vf_roguedetect.c ../vf_roguedetect.c
           git diff --check
+          git mailinfo "$RUNNER_TEMP/message" "$RUNNER_TEMP/diff" < ../source/roguedetect-master.patch > "$RUNNER_TEMP/info"
+          { sed -n 's/^Subject: //p' "$RUNNER_TEMP/info"; echo; cat "$RUNNER_TEMP/message"; } | sh tools/check_commit_msg.sh
+          sh tools/patcheck ../source/roguedetect-master.patch
       - name: Build and test the filter
         working-directory: ffmpeg
         run: |
@@ -43,13 +46,14 @@ jobs:
           python3 ../test_native.py --ffmpeg ./ffmpeg
           python3 ../test_formats.py ./ffmpeg
           python3 ../test_edges.py ./ffmpeg
+          python3 ../test_sequences.py ./ffmpeg
       - name: Sync official FATE samples
         working-directory: ffmpeg
         run: make fate-rsync SAMPLES="$RUNNER_TEMP/fate-suite"
       - name: Run FATE including external samples
         working-directory: ffmpeg
         run: |
-          make -k -j"$(nproc)" fate fate-build SAMPLES="$RUNNER_TEMP/fate-suite"
+          make -k -j"$(nproc)" fate fate-hw fate-build SAMPLES="$RUNNER_TEMP/fate-suite"
       - name: Summarize test reports
         if: always()
         working-directory: ffmpeg
