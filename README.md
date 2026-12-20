@@ -60,3 +60,54 @@ A flag means **review this moment**. An intentional insert can resemble a defect
 The implementation builds on the temporal comparison in [ndi_phash_cleaner](https://github.com/groovybits/ndi_phash_cleaner). The [C source](vf_roguedetect.c) computes a 64-bit DCT hash. The [integration patch](source/roguedetect.patch) adds the filter, build registration and FFmpeg documentation. The [installation guide](docs/Installation.md) covers offline builds and integration into another FFmpeg build.
 
 The [recorded runs](results/) cover 25 regression tests, 20 pixel formats and 4,103 exact fingerprint comparisons against OpenCV. These checks use synthetic material. Real recordings still need visual review.
+
+## FFmpeg integration
+
+The default build uses the [9.0.1 patch](source/roguedetect.patch). The
+[master patch](source/roguedetect-master.patch) is a separate, unsigned
+review draft for [FFmpeg 942a84b4](https://github.com/FFmpeg/FFmpeg/commit/942a84b498609c3213513f16b79865c891c4517e).
+Use one patch per checkout. Both include the same C file, filter registration,
+Texinfo manual and a synthetic FATE test. The master patch also updates
+the libavfilter minor version and Changelog.
+
+From a clean FFmpeg checkout at that revision, with this repository
+in the adjacent directory named `ffmpeg-roguedetect`, run the following.
+
+```sh
+patchfile=../ffmpeg-roguedetect/source/roguedetect-master.patch
+git apply --check --whitespace=error "$patchfile"
+git apply "$patchfile"
+cmp libavfilter/vf_roguedetect.c ../ffmpeg-roguedetect/vf_roguedetect.c
+./configure --disable-autodetect --disable-doc --disable-ffplay --disable-debug
+make -j4 ffmpeg ffprobe
+make fate-filter-metadata-roguedetect
+make -j4 fate fate-build
+```
+
+The focused test generates all eight frames locally. It checks a pair,
+a single interruption at the last possible position, hashes, timestamps
+and draining. For the external tests, sync the official samples into a
+dedicated directory with `make fate-rsync SAMPLES=/path/to/fate-suite`,
+then use `make -j4 fate fate-build SAMPLES=/path/to/fate-suite`.
+The [manual Linux workflow](.github/workflows/ffmpeg-fate.yml) builds
+a separate test configuration with GPL components, assertions and
+memory poisoning. It does not publish binaries or submit results.
+
+From this repository, `python3 test_edges.py ./ffmpeg-rogue` checks
+metadata isolation between chained detectors and padding in 10- and
+12-bit grayscale samples. A second detector replaces the first one's
+six result keys. Other frame metadata passes through. The C harness
+in [test_push.c](test_push.c) exercises applications that push frames
+through libavfilter without requesting more input from the sink.
+
+## License and provenance
+
+Copyright (c) 2026 GB. Original project contributions are distributed under
+the [GNU Lesser General Public License v2.1](LICENSE) or any later version
+(`LGPL-2.1-or-later`). The [notice](NOTICE) preserves the earlier MIT
+attribution. FFmpeg components retain their own licenses.
+
+The detection rules come from [ndi_phash_cleaner](https://github.com/groovybits/ndi_phash_cleaner).
+OpenAI Codex generated the native implementation, tests and documentation
+using those rules and project instructions. The upstream patch is a draft
+for human review. It has no developer sign-off or upstream endorsement.
