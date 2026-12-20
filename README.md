@@ -81,7 +81,7 @@ cmp libavfilter/vf_roguedetect.c ../ffmpeg-roguedetect/vf_roguedetect.c
 ./configure --disable-autodetect --disable-doc --disable-ffplay --disable-debug
 make -j4 ffmpeg ffprobe
 make fate-filter-metadata-roguedetect
-make -j4 fate fate-build
+make -j4 fate fate-build fate-hw
 ```
 
 The focused test generates all eight frames locally. It checks a pair,
@@ -99,6 +99,48 @@ metadata isolation between chained detectors and padding in 10- and
 six result keys. Other frame metadata passes through. The C harness
 in [test_push.c](test_push.c) exercises applications that push frames
 through libavfilter without requesting more input from the sink.
+
+### Detector regression checks
+
+The command below runs a reference implementation of the temporal rules
+against every four-picture sequence drawn from five fixed images.
+Each run checks 30,000 frames across 12 option combinations. It also
+checks frame order, nonuniform timestamps and the six metadata fields.
+
+```sh
+python3 test_sequences.py ./ffmpeg-rogue
+```
+
+The API harness exercises both lookahead modes for streams of zero to
+twelve frames, with individual and batched pushes. A sink requesting
+more input can mask a missed activation, so the harness reads only
+already available frames and checks for EOF. On Apple Silicon, set
+`tree` to the configured FFmpeg source directory printed by the build.
+
+```sh
+clang -std=c17 -Wall -Wextra -Werror -I"$tree" test_push.c \
+  "$tree"/libav*/libav*.a "$tree"/libsw*/libsw*.a -o test_push \
+  -lm -lz -lbz2 -liconv -framework CoreFoundation -framework CoreVideo \
+  -framework CoreMedia -pthread
+./test_push
+```
+
+### Design and review notes
+
+A cut detector reports a large transition. RogueDetect requires a
+similar picture on the far side of the candidate interval. This helps
+separate a brief interruption from the start of a new shot. The strict
+pair rule preserves the original detector's behavior. Similar but
+nonidentical pairs must also have a strong change on exit.
+
+The area averages preserve the reference resize's edge weights and
+rounding. A fixed 32 by 32 thumbnail and a partial DCT avoid a second
+full-size frame buffer or a dependency on a separate image library.
+Only the low 8 by 8 coefficients are needed. The detector keeps a
+previous hash and delays output by at most two pictures. Results
+near a rounding boundary can depend on pixel conversion and compiler
+floating-point behavior. Test-vector agreement does not establish
+accuracy on live feeds.
 
 ## License and provenance
 

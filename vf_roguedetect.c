@@ -280,7 +280,7 @@ static int clear_results(AVDictionary **metadata)
 
     if (!av_dict_get(*metadata, TAG, NULL, AV_DICT_IGNORE_SUFFIX))
         return 0;
-    for (int i = 0; i < FF_ARRAY_ELEMS(keys); i++) {
+    for (size_t i = 0; i < FF_ARRAY_ELEMS(keys); i++) {
         while (av_dict_get(*metadata, keys[i], NULL, 0)) {
             ret = av_dict_set(metadata, keys[i], NULL, 0);
             if (ret < 0)
