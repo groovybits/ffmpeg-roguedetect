@@ -2,6 +2,8 @@
 
 By Christi Kennedy · [Interactive example](https://ensomnia.net/lab/#roguedetect)
 
+[Full changelog](CHANGELOG.md) · [Reproduce the tests](CHANGELOG.md#reproduce-the-delivery-test) · [All commits](https://github.com/groovybits/ffmpeg-roguedetect/commits/main/)
+
 `roguedetect` is an FFmpeg filter that flags one or two frames that interrupt a shot. It compares each frame with its neighbors and checks whether the picture returns to the same shot. It logs the start time and length of each event, adds metadata to the first flagged frame and passes the video through unchanged.
 
 An intentional flash can trigger the filter. A stray frame at a cut can go undetected. Review the pictures around each event before deciding whether to change the edit.
