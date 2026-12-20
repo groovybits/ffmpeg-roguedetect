@@ -1,0 +1,18 @@
+delivery.mp4 pixels=y OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+master.mp4 pixels=y OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+redelivery.mp4 pixels=y OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+delivery.mp4 pixels=bgra OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+master.mp4 pixels=bgra OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+redelivery.mp4 pixels=bgra OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+delivery.mp4 pixels=bgr24 OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+master.mp4 pixels=bgr24 OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}
+redelivery.mp4 pixels=bgr24 OpenCV=4.14.0 frames=360
+exact=360/360 mean=0.000000 max=0 hamming={0: 360}

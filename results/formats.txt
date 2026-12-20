@@ -1,0 +1,21 @@
+PASS gray
+PASS yuv420p
+PASS yuv422p
+PASS yuv444p
+PASS nv12
+PASS nv21
+PASS yuyv422
+PASS uyvy422
+PASS yuv420p10le
+PASS yuv422p10le
+PASS yuv444p12le
+PASS p010le
+PASS p016le
+PASS gray16le
+PASS bgr24
+PASS rgb24
+PASS bgra
+PASS rgba
+PASS argb
+PASS abgr
+20 pixel formats passed

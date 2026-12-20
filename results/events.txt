@@ -1,0 +1,30 @@
+frame:45   pts:23040   pts_time:1.5
+lavfi.roguedetect.start=45
+lavfi.roguedetect.length=1
+lavfi.roguedetect.in=26
+lavfi.roguedetect.out=30
+lavfi.roguedetect.return=6
+frame:135  pts:69120   pts_time:4.5
+lavfi.roguedetect.start=135
+lavfi.roguedetect.length=1
+lavfi.roguedetect.in=29
+lavfi.roguedetect.out=25
+lavfi.roguedetect.return=4
+frame:180  pts:92160   pts_time:6
+lavfi.roguedetect.start=180
+lavfi.roguedetect.length=2
+lavfi.roguedetect.in=24
+lavfi.roguedetect.out=31
+lavfi.roguedetect.return=4
+frame:225  pts:115200  pts_time:7.5
+lavfi.roguedetect.start=225
+lavfi.roguedetect.length=1
+lavfi.roguedetect.in=17
+lavfi.roguedetect.out=20
+lavfi.roguedetect.return=3
+frame:315  pts:161280  pts_time:10.5
+lavfi.roguedetect.start=315
+lavfi.roguedetect.length=1
+lavfi.roguedetect.in=52
+lavfi.roguedetect.out=51
+lavfi.roguedetect.return=5

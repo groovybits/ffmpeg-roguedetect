@@ -1,0 +1,12 @@
+1920x1080 60 fps / null
+frame=  300 fps=0.0 q=-0.0 Lsize=N/A time=00:00:05.00 bitrate=N/A speed=27.7x elapsed=0:00:00.18    
+bench: utime=0.182s stime=0.008s rtime=0.180s
+1920x1080 60 fps / roguedetect
+frame=  300 fps=0.0 q=-0.0 Lsize=N/A time=00:00:05.00 bitrate=N/A speed=11.9x elapsed=0:00:00.41    
+bench: utime=0.622s stime=0.015s rtime=0.419s
+3840x2160 60 fps / null
+frame=  300 fps=0.0 q=-0.0 Lsize=N/A time=00:00:05.00 bitrate=N/A speed=5.83x elapsed=0:00:00.85    
+bench: utime=0.855s stime=0.011s rtime=0.858s
+3840x2160 60 fps / roguedetect
+frame=  300 fps=170 q=-0.0 Lsize=N/A time=00:00:05.00 bitrate=N/A speed=2.83x elapsed=0:00:01.76    
+bench: utime=2.649s stime=0.036s rtime=1.768s

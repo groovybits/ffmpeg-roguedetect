@@ -1,0 +1,26 @@
+PASS 01  one-frame input
+PASS 02  two-frame input
+PASS 03  flat black
+PASS 04  unchanged picture
+PASS 05  normal cut
+PASS 06  unrelated neighbors
+PASS 07  single at EOF
+PASS 08  double at EOF
+PASS 09  one-frame detector
+PASS 10  two-frame detection disabled
+PASS 11  long insert excluded
+PASS 12  two unrelated inserts excluded
+PASS 13  threshold is strict
+PASS 14  threshold below measured distance
+PASS 15  return exceeds limit
+PASS 16  return equals limit
+PASS 17  default requires identical pair
+PASS 18  pair tolerance below distance
+PASS 19  pair tolerance equals distance
+PASS 20  event placement with nonzero variable PTS
+PASS 21  VFR pixel and timestamp integrity (10 frames)
+PASS 22  delivery (strict defaults)
+PASS 23  delivery (near pair)
+PASS 24  clean re-encode (intentional flash only)
+PASS 25  delivery pixel and timestamp integrity (360 frames)
+25 checks passed

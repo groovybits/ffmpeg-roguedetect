@@ -1,0 +1,13 @@
+32 32 80 mismatch 0 max 0 bits 0
+64 64 200 mismatch 0 max 0 bits 0
+96 96 100 mismatch 0 max 0 bits 0
+160 90 100 mismatch 0 max 0 bits 0
+256 256 90 mismatch 0 max 0 bits 0
+480 270 50 mismatch 0 max 0 bits 0
+640 480 50 mismatch 0 max 0 bits 0
+854 480 50 mismatch 0 max 0 bits 0
+1280 720 40 mismatch 0 max 0 bits 0
+1920 1080 30 mismatch 0 max 0 bits 0
+3840 2160 8 mismatch 0 max 0 bits 0
+65 49 50 mismatch 0 max 0 bits 0
+31 25 15 mismatch 0 max 0 bits 0

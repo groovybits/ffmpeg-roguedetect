@@ -1,0 +1,10 @@
+frame:45   pts:23040   pts_time:1.5
+lavfi.roguedetect.length=1
+frame:135  pts:69120   pts_time:4.5
+lavfi.roguedetect.length=1
+frame:180  pts:92160   pts_time:6
+lavfi.roguedetect.length=2
+frame:225  pts:115200  pts_time:7.5
+lavfi.roguedetect.length=1
+frame:315  pts:161280  pts_time:10.5
+lavfi.roguedetect.length=1
