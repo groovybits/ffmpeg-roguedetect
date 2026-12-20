@@ -1,5 +1,5 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: GB <groovybits@users.noreply.github.com>
+From e70bebe0a960a31fb5a190529d71de775f855c72 Mon Sep 17 00:00:00 2001
+From: Christi Kennedy <groovybits@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 20:38:14 -0600
 Subject: [PATCH] avfilter: add roguedetect video filter
 X-FFmpeg-Base: 942a84b498609c3213513f16b79865c891c4517e
@@ -165,12 +165,12 @@ index 537df12..7642b67 100644
  
 diff --git a/libavfilter/vf_roguedetect.c b/libavfilter/vf_roguedetect.c
 new file mode 100644
-index 0000000..8ca94a2
+index 0000000..aa8a503
 --- /dev/null
 +++ b/libavfilter/vf_roguedetect.c
 @@ -0,0 +1,453 @@
 +/*
-+ * Copyright (c) 2026 GB
++ * Copyright (c) 2026 Christi Kennedy
 + * SPDX-License-Identifier: LGPL-2.1-or-later
 + *
 + * This file is part of FFmpeg.
