@@ -1,25 +1,22 @@
-From e70bebe0a960a31fb5a190529d71de775f855c72 Mon Sep 17 00:00:00 2001
+From d0166779019c591adfdd967c8a607690b7048179 Mon Sep 17 00:00:00 2001
 From: Christi Kennedy <groovybits@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 20:38:14 -0600
 Subject: [PATCH] avfilter: add roguedetect video filter
 X-FFmpeg-Base: 942a84b498609c3213513f16b79865c891c4517e
 
-Detect a one- or two-frame interruption followed by a return to a
-similar picture. Unlike a scene change, an isolated flash has a
-close match across the interruption. Tag its first frame with the
-start index, length and Hamming distances for review. Preserve all
-frames and timestamps with at most two frames of lookahead.
+Detect one- or two-frame interruptions followed by a return to a
+similar picture. Tag the first frame of each event with its index,
+length and Hamming distances. Preserve all frames and timestamps
+with at most two frames of lookahead.
 
-Use the temporal rules from groovybits/ndi_phash_cleaner. Compute
-area averages and only the low spatial frequencies needed for the
-hash without an external image processing dependency. An intentional
-flash can also match, and a glitch at a cut may be missed.
+Compute a 64-bit perceptual hash from area averages and low-frequency
+DCT coefficients. An intentional flash can also match, and an
+interruption at a cut may be missed.
 
 Exercise single and paired interruptions, metadata, hashes and
 end-of-stream draining in FATE using a generated video source.
 
-OpenAI Codex generated the C implementation, tests and documentation
-from the existing detector's rules and project instructions.
+OpenAI Codex generated the C implementation, tests and documentation.
 
 Assisted-by: OpenAI Codex
 ---
@@ -165,7 +162,7 @@ index 537df12..7642b67 100644
  
 diff --git a/libavfilter/vf_roguedetect.c b/libavfilter/vf_roguedetect.c
 new file mode 100644
-index 0000000..aa8a503
+index 0000000..8531e52
 --- /dev/null
 +++ b/libavfilter/vf_roguedetect.c
 @@ -0,0 +1,453 @@
@@ -193,7 +190,7 @@ index 0000000..aa8a503
 +/**
 + * @file
 + * Detect short picture interruptions by comparing perceptual hashes.
-+ * The temporal rules are based on groovybits/ndi_phash_cleaner.
++ * Tag the first frame of each interruption and pass all frames through.
 + */
 +
 +#include <inttypes.h>
@@ -348,7 +345,7 @@ index 0000000..aa8a503
 +
 +/**
 + * Integer shrink factors use one sum and one rounding step per cell.
-+ * The 2x2 fast path rounds half up, matching the original NDI thumbnail.
++ * For a 2x2 cell, add two before dividing the sum by four.
 + */
 +static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
 +                        uint8_t dst[SIDE][SIDE])
@@ -380,8 +377,8 @@ index 0000000..aa8a503
 +}
 +
 +/**
-+ * Keep the horizontal and vertical rounding steps of the reference
-+ * area resize. Contracting a multiply and add can change a rounded byte.
++ * Round each pass of the area resize separately. Contracting a multiply
++ * and add can change a rounded byte.
 + */
 +static void thumbnail(const RogueDetectContext *s, const AVFrame *pic,
 +                      uint8_t dst[SIDE][SIDE])
@@ -502,7 +499,7 @@ index 0000000..aa8a503
 +        len = 2;
 +        back = av_popcount64(s->prev ^ q[2].hash);
 +        leave = av_popcount64(q[1].hash ^ q[2].hash);
-+        /* The original identical-pair rule checks entry and return only.
++        /* Identical hashes require only the entry and return checks.
 +         * For the optional approximate pair, also require a strong exit. */
 +        if (back > s->match || (middle && leave <= s->threshold))
 +            return 0;
