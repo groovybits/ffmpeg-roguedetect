@@ -69,6 +69,22 @@ The table compares the known edits in [the generator](fixtures/make-fixtures.sh)
 
 The `pair=6` scan finds four of the five planted faults and also flags the deliberate insert. Frame 270 shows a limitation of the return check. The surrounding pictures belong to different shots, so the filter misses the substitution. A reviewer needs the edit context to judge each event.
 
+## Check a flagged frame against a reference
+
+The [Ensomnia demo](https://ensomnia.net/lab/#roguedetect) shows how to review an interruption. When you have a master, [FrameAlign](https://github.com/groovybits/framealign) can also show which flagged frames have a partner. Run this example with the generated fixtures above, Python 3.10+ and `framealign` on PATH. Use fresh output filenames.
+
+```sh
+./ffmpeg-rogue -v error -i fixtures/delivery.mp4 -an \
+  -vf 'roguedetect=pair=6,metadata=mode=select:key=lavfi.roguedetect.length,metadata=print:file=-' \
+  -f null - > details.txt
+framealign --phash mean64 --sadd --temporal fixtures/master.mp4 fixtures/delivery.mp4 -o frames.json
+python3 align_events.py details.txt frames.json --side right
+```
+
+Choose the side you scanned. Here the delivery is the second input, so it is `right`. Use the same stream and decoded frame order in both commands. The helper reads `lavfi.roguedetect.start` from each record. The printer's `frame:2` means the third event, which starts at delivery frame 180.
+
+On the generated sample, frame 45 matched master frame 45. The two-frame event at 180 stayed together, with separate `distant` gaps at 180 and 181. A missing partner appears as `null`. A gap alone cannot prove a fault. The helper uses only the pairs and gaps in the `framealign/1` report. For a side-by-side comparison and quality measurements on aligned pictures, see [PHAlign](https://github.com/groovybits/ffmpeg-phalign).
+
 ## Implementation and scope
 
 The [filter](vf_roguedetect.c) computes a 32 × 32 grayscale thumbnail and the lowest 8 × 8 coefficients of its discrete cosine transform. The filter retains the previous hash and looks ahead by up to two frames. It runs without OpenCV.
