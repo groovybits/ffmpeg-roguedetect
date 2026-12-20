@@ -1,0 +1,59 @@
+name: FFmpeg FATE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out RogueDetect
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check out the reviewed FFmpeg revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: 942a84b498609c3213513f16b79865c891c4517e
+          path: ffmpeg
+          persist-credentials: false
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nasm rsync libbz2-dev liblzma-dev zlib1g-dev
+      - name: Verify and apply the upstream patch
+        working-directory: ffmpeg
+        run: |
+          git apply --check --whitespace=error ../source/roguedetect-master.patch
+          git apply ../source/roguedetect-master.patch
+          cmp libavfilter/vf_roguedetect.c ../vf_roguedetect.c
+          git diff --check
+      - name: Build and test the filter
+        working-directory: ffmpeg
+        run: |
+          ./configure --disable-autodetect --disable-doc --disable-ffplay --disable-debug \
+            --enable-gpl --enable-zlib --enable-bzlib --enable-lzma \
+            --enable-memory-poisoning --assert-level=2
+          make -j"$(nproc)" ffmpeg ffprobe fate-filter-metadata-roguedetect
+          python3 ../test_native.py --ffmpeg ./ffmpeg
+          python3 ../test_formats.py ./ffmpeg
+          python3 ../test_edges.py ./ffmpeg
+      - name: Sync official FATE samples
+        working-directory: ffmpeg
+        run: make fate-rsync SAMPLES="$RUNNER_TEMP/fate-suite"
+      - name: Run FATE including external samples
+        working-directory: ffmpeg
+        run: |
+          make -k -j"$(nproc)" fate fate-build SAMPLES="$RUNNER_TEMP/fate-suite"
+      - name: Summarize test reports
+        if: always()
+        working-directory: ffmpeg
+        run: |
+          if compgen -G 'tests/data/fate/*.rep' >/dev/null; then
+            awk -F: '$2 != 0 { print "Failed", $1, $2; n++ } END { print NR, "reports,", n+0, "nonzero results" }' tests/data/fate/*.rep | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
