@@ -1,0 +1,631 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GB <groovybits@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:38:14 -0600
+Subject: [PATCH] avfilter: add roguedetect video filter
+X-FFmpeg-Base: 942a84b498609c3213513f16b79865c891c4517e
+
+Detect a one- or two-frame interruption followed by a return to a
+similar picture. Unlike a scene change, an isolated flash has a
+close match across the interruption. Tag its first frame with the
+start index, length and Hamming distances for review. Preserve all
+frames and timestamps with at most two frames of lookahead.
+
+Use the temporal rules from groovybits/ndi_phash_cleaner. Compute
+area averages and only the low spatial frequencies needed for the
+hash without an external image processing dependency. An intentional
+flash can also match, and a glitch at a cut may be missed.
+
+Exercise single and paired interruptions, metadata, hashes and
+end-of-stream draining in FATE using a generated video source.
+
+OpenAI Codex generated the C implementation, tests and documentation
+from the existing detector's rules and project instructions.
+
+Assisted-by: OpenAI Codex
+---
+ Changelog                                  |   1 +
+ doc/filters.texi                           |  68 ++++
+ libavfilter/Makefile                       |   1 +
+ libavfilter/allfilters.c                   |   1 +
+ libavfilter/version.h                      |   2 +-
+ libavfilter/vf_roguedetect.c               | 430 +++++++++++++++++++++
+ tests/fate/filter-video.mak                |   5 +
+ tests/ref/fate/filter-metadata-roguedetect |   8 +
+ 8 files changed, 515 insertions(+), 1 deletion(-)
+ create mode 100644 libavfilter/vf_roguedetect.c
+ create mode 100644 tests/ref/fate/filter-metadata-roguedetect
+
+diff --git a/Changelog b/Changelog
+index fa118c6..d61381f 100644
+--- a/Changelog
++++ b/Changelog
+@@ -17,6 +17,7 @@ version <next>:
+ - cc_dec: CEA-608 conformance fixes and a data_channel option
+ - DSD planar (dsd_lsbf_planar, dsd_msbf_planar) encoders
+ - DSF muxer
++- roguedetect video filter
+ 
+ version 9.1:
+ - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers
+diff --git a/doc/filters.texi b/doc/filters.texi
+index c9bf7a5..c0e800b 100644
+--- a/doc/filters.texi
++++ b/doc/filters.texi
+@@ -21932,6 +21932,74 @@ Set value which will be added to filtered result.
+ 
+ This filter supports the all above options as @ref{commands}.
+ 
++@section roguedetect
++
++Detect one or two pictures that interrupt a shot before it returns to a
++similar view. Pass all frames through in order with their timestamps,
++buffering at most two frames of lookahead. A deliberate flash may also
++trigger a detection. A fault at a scene cut may go undetected.
++
++Each frame is reduced to a 32 by 32 grayscale image by area averaging.
++The lowest 8 by 8 DCT coefficients, with the DC coefficient set to zero,
++are compared with their mean to form a 64-bit perceptual hash. Distances
++count differing bits, from 0 to 64. Luma and RGB conversions can give
++different results. Small local changes and color-only changes may be missed.
++
++The filter accepts the following options:
++
++@table @option
++@item threshold
++Set the distance that the change into an interruption must exceed.
++For a single frame the change out must also exceed this distance.
++Range is 0 to 64. Default is 16.
++
++@item match
++Set the maximum distance between the frames immediately before and
++after the interruption. Range is 0 to 64. Default is 8.
++
++@item maxframes
++Set the maximum interruption length to 1 or 2. A single frame is
++tested first. Setting this to 1 reduces lookahead to one frame.
++Default is 2.
++
++@item pair
++Set the maximum distance between the two frames of an interruption.
++If their hashes differ, the change out must also exceed @option{threshold}.
++Identical hashes require only the entry and return checks.
++Range is 0 to 64. Default is 0.
++
++@item hash
++Write the 16-digit hexadecimal hash to @code{lavfi.roguedetect.hash}
++on every frame. Default is disabled.
++
++@item log
++Log each detection at info level. Disabling this option leaves metadata
++enabled. Default is enabled.
++@end table
++
++Only the first frame of an interruption receives the following metadata:
++@code{lavfi.roguedetect.start} (zero-based input frame number),
++@code{lavfi.roguedetect.length} (frame count),
++@code{lavfi.roguedetect.in} and @code{lavfi.roguedetect.out} (entry and
++exit distances), and @code{lavfi.roguedetect.return} (distance between
++the surrounding frames). Each instance replaces earlier results for
++these keys and the optional hash.
++
++@subsection Examples
++@itemize
++@item
++Detect a single mirrored frame at 1.5 seconds in a generated sequence:
++@example
++ffmpeg -f lavfi -i testsrc2=s=640x360:r=30:d=3 -vf "hflip=enable='eq(n,45)',roguedetect" -f null -
++@end example
++
++@item
++Allow up to six bits of difference in a pair and save event lengths:
++@example
++ffmpeg -i input.mp4 -an -vf roguedetect=pair=6,metadata=print:key=lavfi.roguedetect.length:file=events.txt -f null -
++@end example
++@end itemize
++
+ @section rotate
+ 
+ Rotate video by an arbitrary angle expressed in radians.
+diff --git a/libavfilter/Makefile b/libavfilter/Makefile
+index 6b16963..fb2b4b6 100644
+--- a/libavfilter/Makefile
++++ b/libavfilter/Makefile
+@@ -475,6 +475,7 @@ OBJS-$(CONFIG_RGBASHIFT_FILTER)              += vf_chromashift.o
+ OBJS-$(CONFIG_ROBERTS_FILTER)                += vf_convolution.o
+ OBJS-$(CONFIG_ROBERTS_OPENCL_FILTER)         += vf_convolution_opencl.o opencl.o \
+                                                 opencl/convolution.o
++OBJS-$(CONFIG_ROGUEDETECT_FILTER)            += vf_roguedetect.o
+ OBJS-$(CONFIG_ROTATE_FILTER)                 += vf_rotate.o
+ OBJS-$(CONFIG_SAB_FILTER)                    += vf_sab.o
+ OBJS-$(CONFIG_SCALE_FILTER)                  += vf_scale.o scale_eval.o framesync.o
+diff --git a/libavfilter/allfilters.c b/libavfilter/allfilters.c
+index 2258958..cc2db89 100644
+--- a/libavfilter/allfilters.c
++++ b/libavfilter/allfilters.c
+@@ -443,6 +443,7 @@ extern const FFFilter ff_vf_reverse;
+ extern const FFFilter ff_vf_rgbashift;
+ extern const FFFilter ff_vf_roberts;
+ extern const FFFilter ff_vf_roberts_opencl;
++extern const FFFilter ff_vf_roguedetect;
+ extern const FFFilter ff_vf_rotate;
+ extern const FFFilter ff_vf_sab;
+ extern const FFFilter ff_vf_scale;
+diff --git a/libavfilter/version.h b/libavfilter/version.h
+index 537df12..7642b67 100644
+--- a/libavfilter/version.h
++++ b/libavfilter/version.h
+@@ -31,7 +31,7 @@
+ 
+ #include "version_major.h"
+ 
+-#define LIBAVFILTER_VERSION_MINOR  13
++#define LIBAVFILTER_VERSION_MINOR  14
+ #define LIBAVFILTER_VERSION_MICRO 100
+ 
+ 
+diff --git a/libavfilter/vf_roguedetect.c b/libavfilter/vf_roguedetect.c
+new file mode 100644
+index 0000000..f60133b
+--- /dev/null
++++ b/libavfilter/vf_roguedetect.c
+@@ -0,0 +1,430 @@
++/*
++ * Copyright (c) 2026 GB
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++/**
++ * @file
++ * Detect short picture interruptions by comparing perceptual hashes.
++ * The temporal rules are based on groovybits/ndi_phash_cleaner.
++ */
++
++#include <inttypes.h>
++#include <math.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++#include "libavutil/attributes.h"
++#include "libavutil/common.h"
++#include "libavutil/dict.h"
++#include "libavutil/intreadwrite.h"
++#include "libavutil/mathematics.h"
++#include "libavutil/opt.h"
++#include "libavutil/pixdesc.h"
++#include "libavutil/timestamp.h"
++#include "avfilter.h"
++#include "filters.h"
++#include "video.h"
++
++#define SIDE 32
++#define BANDS 8
++#define TAG "lavfi.roguedetect."
++
++typedef struct Span {
++    int first, last;
++    float left, middle, right;
++} Span;
++
++typedef struct Picture {
++    AVFrame *frame;
++    uint64_t hash;
++    int64_t number;
++} Picture;
++
++typedef struct RogueDetectContext {
++    const AVClass *class;
++    int threshold, match, maxframes, pair, hash_output, log_events;
++    Span cols[SIDE], rows[SIDE];
++    double basis[BANDS][SIDE];
++    int rgb, step, offset[3], shift, wide;
++    Picture queue[3];
++    int count, have_prev, status;
++    int64_t next, status_pts;
++    uint64_t prev;
++} RogueDetectContext;
++
++#define OFFSET(x) offsetof(RogueDetectContext, x)
++#define FLAGS (AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_FILTERING_PARAM)
++
++static const AVOption roguedetect_options[] = {
++    { "threshold", "set exclusive change threshold in bits", OFFSET(threshold),   AV_OPT_TYPE_INT,  { .i64 = 16 }, 0, 64, FLAGS },
++    { "match",     "set maximum return distance in bits",    OFFSET(match),       AV_OPT_TYPE_INT,  { .i64 =  8 }, 0, 64, FLAGS },
++    { "maxframes", "set maximum interruption length",       OFFSET(maxframes),   AV_OPT_TYPE_INT,  { .i64 =  2 }, 1,  2, FLAGS },
++    { "pair",      "set maximum distance within a pair",    OFFSET(pair),        AV_OPT_TYPE_INT,  { .i64 =  0 }, 0, 64, FLAGS },
++    { "hash",      "write each hash to frame metadata",     OFFSET(hash_output), AV_OPT_TYPE_BOOL, { .i64 =  0 }, 0,  1, FLAGS },
++    { "log",       "log each interruption",                 OFFSET(log_events),  AV_OPT_TYPE_BOOL, { .i64 =  1 }, 0,  1, FLAGS },
++    { NULL }
++};
++
++AVFILTER_DEFINE_CLASS(roguedetect);
++
++static const enum AVPixelFormat pix_fmts[] = {
++    AV_PIX_FMT_GRAY8, AV_PIX_FMT_GRAY10, AV_PIX_FMT_GRAY12, AV_PIX_FMT_GRAY16,
++    AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV444P,
++    AV_PIX_FMT_YUV410P, AV_PIX_FMT_YUV411P, AV_PIX_FMT_YUV440P,
++    AV_PIX_FMT_YUVJ420P, AV_PIX_FMT_YUVJ422P, AV_PIX_FMT_YUVJ444P, AV_PIX_FMT_YUVJ440P,
++    AV_PIX_FMT_YUVA420P, AV_PIX_FMT_YUVA422P, AV_PIX_FMT_YUVA444P,
++    AV_PIX_FMT_YUV420P9, AV_PIX_FMT_YUV422P9, AV_PIX_FMT_YUV444P9,
++    AV_PIX_FMT_YUV420P10, AV_PIX_FMT_YUV422P10, AV_PIX_FMT_YUV444P10,
++    AV_PIX_FMT_YUV420P12, AV_PIX_FMT_YUV422P12, AV_PIX_FMT_YUV444P12,
++    AV_PIX_FMT_YUV420P14, AV_PIX_FMT_YUV422P14, AV_PIX_FMT_YUV444P14,
++    AV_PIX_FMT_YUV420P16, AV_PIX_FMT_YUV422P16, AV_PIX_FMT_YUV444P16,
++    AV_PIX_FMT_NV12, AV_PIX_FMT_NV21, AV_PIX_FMT_NV16,
++    AV_PIX_FMT_P010, AV_PIX_FMT_P016, AV_PIX_FMT_P210, AV_PIX_FMT_P216,
++    AV_PIX_FMT_YUYV422, AV_PIX_FMT_UYVY422,
++    AV_PIX_FMT_RGB24, AV_PIX_FMT_BGR24, AV_PIX_FMT_BGRA, AV_PIX_FMT_RGBA,
++    AV_PIX_FMT_ARGB, AV_PIX_FMT_ABGR, AV_PIX_FMT_RGB0, AV_PIX_FMT_BGR0,
++    AV_PIX_FMT_0RGB, AV_PIX_FMT_0BGR,
++    AV_PIX_FMT_NONE
++};
++
++/* Measure pixel coverage in thirty-seconds of a pixel, including partial edges. */
++static void make_spans(Span dst[SIDE], int extent)
++{
++    for (int i = 0; i < SIDE; i++) {
++        const int64_t a = (int64_t)i * extent, b = a + extent;
++        Span *s = &dst[i];
++
++        s->first  = a / SIDE;
++        s->last   = (b - 1) / SIDE;
++        s->left   = s->first == s->last ? 1.f : (float)(SIDE - a % SIDE) / extent;
++        s->right  = (float)(1 + (b - 1) % SIDE) / extent;
++        s->middle = (float)SIDE / extent;
++    }
++}
++
++static int config_input(AVFilterLink *inlink)
++{
++    RogueDetectContext *s = inlink->dst->priv;
++    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
++
++    s->rgb   = !!(desc->flags & AV_PIX_FMT_FLAG_RGB);
++    s->step  = desc->comp[0].step;
++    s->wide  = desc->comp[0].depth > 8;
++    s->shift = desc->comp[0].depth - 8 + desc->comp[0].shift;
++    for (int i = 0; i < (s->rgb ? 3 : 1); i++)
++        s->offset[i] = desc->comp[i].offset;
++    make_spans(s->cols, inlink->w);
++    make_spans(s->rows, inlink->h);
++    for (int k = 0; k < BANDS; k++) {
++        const double norm = sqrt((k ? 2.0 : 1.0) / SIDE);
++        for (int i = 0; i < SIDE; i++)
++            s->basis[k][i] = norm * cos(M_PI * (i + 0.5) * k / SIDE);
++    }
++    return 0;
++}
++
++/* Read the top eight significant bits. Packed RGB uses full-range gray. */
++static av_always_inline unsigned sample_y(const RogueDetectContext *s,
++                                          const uint8_t *row, int x)
++{
++    const uint8_t *p = row + (ptrdiff_t)x * s->step;
++
++    if (s->rgb)
++        return (9798U * p[s->offset[0]] + 19235U * p[s->offset[1]] +
++                3735U * p[s->offset[2]] + 16384U) >> 15;
++    if (s->wide)
++        return (AV_RN16(p) >> s->shift) & 0xff;
++    return p[s->offset[0]];
++}
++
++static av_always_inline float span_weight(const Span *s, int pos)
++{
++    return pos == s->first ? s->left : pos == s->last ? s->right : s->middle;
++}
++
++/* Integer shrink factors use one sum and one rounding step per cell.
++ * The 2x2 fast path rounds half up, matching the original NDI thumbnail. */
++static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
++                        uint8_t dst[SIDE][SIDE])
++{
++    const int dx = pic->width / SIDE, dy = pic->height / SIDE;
++    const float scale = 1.f / ((int64_t)dx * dy);
++
++    for (int y = 0; y < SIDE; y++) {
++        uint64_t sums[SIDE] = { 0 };
++
++        for (int j = y * dy; j < (y + 1) * dy; j++) {
++            const uint8_t *line = pic->data[0] + (ptrdiff_t)j * pic->linesize[0];
++            for (int x = 0; x < SIDE; x++) {
++                uint64_t sum = 0;
++                if (s->step == 1) {
++                    for (int i = x * dx; i < (x + 1) * dx; i++)
++                        sum += line[i];
++                } else {
++                    for (int i = x * dx; i < (x + 1) * dx; i++)
++                        sum += sample_y(s, line, i);
++                }
++                sums[x] += sum;
++            }
++        }
++        for (int x = 0; x < SIDE; x++)
++            dst[y][x] = dx == 2 && dy == 2 ? (sums[x] + 2) >> 2
++                                           : av_clip_uint8(lrintf(sums[x] * scale));
++    }
++}
++
++/* Keep the horizontal and vertical rounding steps of the reference
++ * area resize. Contracting a multiply and add can change a rounded byte. */
++static void thumbnail(const RogueDetectContext *s, const AVFrame *pic,
++                      uint8_t dst[SIDE][SIDE])
++{
++#ifdef __clang__
++#pragma clang fp contract(off)
++#endif
++    if (!(pic->width % SIDE) && !(pic->height % SIDE)) {
++        whole_cells(s, pic, dst);
++        return;
++    }
++    for (int y = 0; y < SIDE; y++) {
++        const Span *v = &s->rows[y];
++        float sum[SIDE] = { 0 };
++
++        for (int j = v->first; j <= v->last; j++) {
++            const uint8_t *row = pic->data[0] + (ptrdiff_t)j * pic->linesize[0];
++            const float weight = span_weight(v, j);
++
++            for (int x = 0; x < SIDE; x++) {
++                const Span *h = &s->cols[x];
++                float acc = 0.f;
++
++                if (s->step == 1) {
++                    for (int i = h->first; i <= h->last; i++)
++                        acc += span_weight(h, i) * row[i];
++                } else {
++                    for (int i = h->first; i <= h->last; i++)
++                        acc += span_weight(h, i) * sample_y(s, row, i);
++                }
++                sum[x] += weight * acc;
++            }
++        }
++        for (int x = 0; x < SIDE; x++)
++            dst[y][x] = av_clip_uint8(lrintf(sum[x]));
++    }
++}
++
++/* Orthonormal DCT-II, restricted to the low 8x8 band. Removing a
++ * constant from AC inputs keeps a perfectly flat picture exactly flat. */
++static uint64_t fingerprint(const RogueDetectContext *s, const AVFrame *pic)
++{
++    uint8_t block[SIDE][SIDE];
++    double tmp[SIDE][BANDS], mean = 0.;
++    float dct[BANDS][BANDS];
++    uint64_t hash = 0;
++
++    thumbnail(s, pic, block);
++    for (int y = 0; y < SIDE; y++) {
++        for (int u = 0; u < BANDS; u++) {
++            const double base = u ? block[y][0] : 0.;
++            double val = 0.;
++            for (int x = 0; x < SIDE; x++)
++                val += (block[y][x] - base) * s->basis[u][x];
++            tmp[y][u] = val;
++        }
++    }
++    for (int v = 0; v < BANDS; v++) {
++        for (int u = 0; u < BANDS; u++) {
++            const double base = v ? tmp[0][u] : 0.;
++            double val = 0.;
++            for (int y = 0; y < SIDE; y++)
++                val += (tmp[y][u] - base) * s->basis[v][y];
++            dct[v][u] = (u || v) ? (float)val : 0.f;
++            mean += dct[v][u];
++        }
++    }
++    mean /= BANDS * BANDS;
++    for (int v = 0; v < BANDS; v++) {
++        unsigned byte = 0;
++        for (int u = 0; u < BANDS; u++)
++            byte |= (dct[v][u] > (float)mean) << u;
++        hash = (hash << 8) | byte;
++    }
++    return hash;
++}
++
++/* Replace results from earlier instances without dropping unrelated tags. */
++static int clear_results(AVDictionary **metadata)
++{
++    static const char *const keys[] = {
++        TAG "start", TAG "length", TAG "in", TAG "out", TAG "return", TAG "hash"
++    };
++    int ret;
++
++    if (!av_dict_get(*metadata, TAG, NULL, AV_DICT_IGNORE_SUFFIX))
++        return 0;
++    for (int i = 0; i < FF_ARRAY_ELEMS(keys); i++) {
++        while (av_dict_get(*metadata, keys[i], NULL, 0)) {
++            ret = av_dict_set(metadata, keys[i], NULL, 0);
++            if (ret < 0)
++                return ret;
++        }
++    }
++    return 0;
++}
++
++/* Test A X B before A X Y B. Only X receives the event metadata. */
++static int annotate(AVFilterContext *ctx)
++{
++    RogueDetectContext *s = ctx->priv;
++    Picture *q = s->queue;
++    int enter, middle, leave, back, len, ret;
++
++    if (!s->have_prev || s->count < 2)
++        return 0;
++    enter = av_popcount64(s->prev ^ q[0].hash);
++    if (enter <= s->threshold)
++        return 0;
++    middle = av_popcount64(q[0].hash ^ q[1].hash);
++    back = av_popcount64(s->prev ^ q[1].hash);
++    if (middle > s->threshold && back <= s->match) {
++        len = 1;
++        leave = middle;
++    } else if (s->maxframes == 2 && s->count >= 3 && middle <= s->pair) {
++        len = 2;
++        back = av_popcount64(s->prev ^ q[2].hash);
++        leave = av_popcount64(q[1].hash ^ q[2].hash);
++        /* The original identical-pair rule checks entry and return only.
++         * For the optional approximate pair, also require a strong exit. */
++        if (back > s->match || (middle && leave <= s->threshold))
++            return 0;
++    } else {
++        return 0;
++    }
++
++    if ((ret = av_dict_set_int(&q->frame->metadata, TAG "start", q->number, 0)) < 0 ||
++        (ret = av_dict_set_int(&q->frame->metadata, TAG "length", len, 0)) < 0 ||
++        (ret = av_dict_set_int(&q->frame->metadata, TAG "in", enter, 0)) < 0 ||
++        (ret = av_dict_set_int(&q->frame->metadata, TAG "out", leave, 0)) < 0 ||
++        (ret = av_dict_set_int(&q->frame->metadata, TAG "return", back, 0)) < 0)
++        return ret;
++    if (s->log_events)
++        av_log(ctx, AV_LOG_INFO, "start=%"PRId64" pts=%s time=%s length=%d in=%d out=%d return=%d\n",
++               q->number, av_ts2str(q->frame->pts),
++               av_ts2timestr(q->frame->pts, &ctx->inputs[0]->time_base),
++               len, enter, leave, back);
++    return 0;
++}
++
++/* Keep the preceding hash and delay output until the return is known.
++ * At EOF, process shorter candidates and forward every remaining frame. */
++static int activate(AVFilterContext *ctx)
++{
++    RogueDetectContext *s = ctx->priv;
++    AVFilterLink *in = ctx->inputs[0], *out = ctx->outputs[0];
++    int ret;
++
++    FF_FILTER_FORWARD_STATUS_BACK(out, in);
++    while (!s->status && s->count <= s->maxframes) {
++        AVFrame *frame;
++        Picture *p;
++
++        ret = ff_inlink_consume_frame(in, &frame);
++        if (ret < 0)
++            return ret;
++        if (!ret) {
++            if (ff_inlink_acknowledge_status(in, &s->status, &s->status_pts))
++                break;
++            FF_FILTER_FORWARD_WANTED(out, in);
++            return FFERROR_NOT_READY;
++        }
++        if (frame->width != in->w || frame->height != in->h ||
++            frame->format != in->format) {
++            av_log(ctx, AV_LOG_ERROR, "Reinitialize the graph for a format or size change.\n");
++            av_frame_free(&frame);
++            return AVERROR(EINVAL);
++        }
++        ret = clear_results(&frame->metadata);
++        if (ret < 0) {
++            av_frame_free(&frame);
++            return ret;
++        }
++        p         = &s->queue[s->count++];
++        p->frame  = frame;
++        p->number = s->next++;
++        p->hash   = fingerprint(s, frame);
++        if (s->hash_output) {
++            char hex[17];
++            snprintf(hex, sizeof(hex), "%016"PRIx64, p->hash);
++            ret = av_dict_set(&frame->metadata, TAG "hash", hex, 0);
++            if (ret < 0)
++                return ret;
++        }
++    }
++    if (s->count) {
++        AVFrame *frame = s->queue[0].frame;
++
++        ret = annotate(ctx);
++        if (ret < 0)
++            return ret;
++        s->have_prev = 1;
++        s->prev = s->queue[0].hash;
++        s->count--;
++        memmove(s->queue, s->queue + 1, s->count * sizeof(*s->queue));
++        /* A push-only graph may have queued input or a pending status
++         * without another downstream request to wake this filter. */
++        ff_filter_set_ready(ctx, 100);
++        return ff_filter_frame(out, frame);
++    }
++    if (s->status) {
++        ff_outlink_set_status(out, s->status, s->status_pts);
++        return 0;
++    }
++    return FFERROR_NOT_READY;
++}
++
++static av_cold void uninit(AVFilterContext *ctx)
++{
++    RogueDetectContext *s = ctx->priv;
++
++    for (int i = 0; i < s->count; i++)
++        av_frame_free(&s->queue[i].frame);
++}
++
++static const AVFilterPad roguedetect_inputs[] = {
++    {
++        .name         = "default",
++        .type         = AVMEDIA_TYPE_VIDEO,
++        .config_props = config_input,
++    },
++};
++
++const FFFilter ff_vf_roguedetect = {
++    .p.name        = "roguedetect",
++    .p.description = NULL_IF_CONFIG_SMALL("Detect one- or two-frame picture interruptions."),
++    .p.priv_class  = &roguedetect_class,
++    .p.flags       = AVFILTER_FLAG_METADATA_ONLY,
++    .priv_size     = sizeof(RogueDetectContext),
++    .uninit        = uninit,
++    FILTER_INPUTS(roguedetect_inputs),
++    FILTER_OUTPUTS(ff_video_default_filterpad),
++    FILTER_PIXFMTS_ARRAY(pix_fmts),
++    .activate      = activate,
++};
+diff --git a/tests/fate/filter-video.mak b/tests/fate/filter-video.mak
+index 05f9e53..8d87b23 100644
+--- a/tests/fate/filter-video.mak
++++ b/tests/fate/filter-video.mak
+@@ -1460,6 +1460,11 @@ FREEZEDETECT_DEPS = LAVFI_INDEV MPTESTSRC_FILTER SCALE_FILTER FREEZEDETECT_FILTE
+ FATE_METADATA_FILTER-$(call ALLYES, $(FREEZEDETECT_DEPS)) += fate-filter-metadata-freezedetect
+ fate-filter-metadata-freezedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;mptestsrc=r=25:d=10:m=51,freezedetect"
+ 
++# Force an identical pair and a final single-frame event that needs EOF draining.
++ROGUEDETECT_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER DRAWBOX_FILTER ROGUEDETECT_FILTER
++FATE_FILTER_FFPROBE-$(call ALLYES, $(ROGUEDETECT_DEPS)) += fate-filter-metadata-roguedetect
++fate-filter-metadata-roguedetect: CMD = run $(FILTER_METADATA_COMMAND) "color=s=32x32:r=1:d=8,drawbox=x=2:y=4:w=12:h=8:c=white:t=fill:enable=between(n\,1\,2)+eq(n\,6),roguedetect=hash=1"
++
+ SIGNALSTATS_DEPS = LAVFI_INDEV COLOR_FILTER SCALE_FILTER SIGNALSTATS_FILTER
+ FATE_METADATA_FILTER-$(call ALLYES, $(SIGNALSTATS_DEPS)) += fate-filter-metadata-signalstats-yuv420p fate-filter-metadata-signalstats-yuv420p10
+ fate-filter-metadata-signalstats-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,signalstats"
+diff --git a/tests/ref/fate/filter-metadata-roguedetect b/tests/ref/fate/filter-metadata-roguedetect
+new file mode 100644
+index 0000000..f13a351
+--- /dev/null
++++ b/tests/ref/fate/filter-metadata-roguedetect
+@@ -0,0 +1,8 @@
++pts=0|tag:lavfi.roguedetect.hash=0000000000000000
++pts=1|tag:lavfi.roguedetect.out=47|tag:lavfi.roguedetect.hash=4747fffcfcfcff67|tag:lavfi.roguedetect.start=1|tag:lavfi.roguedetect.length=2|tag:lavfi.roguedetect.in=47|tag:lavfi.roguedetect.return=0
++pts=2|tag:lavfi.roguedetect.hash=4747fffcfcfcff67
++pts=3|tag:lavfi.roguedetect.hash=0000000000000000
++pts=4|tag:lavfi.roguedetect.hash=0000000000000000
++pts=5|tag:lavfi.roguedetect.hash=0000000000000000
++pts=6|tag:lavfi.roguedetect.out=47|tag:lavfi.roguedetect.hash=4747fffcfcfcff67|tag:lavfi.roguedetect.start=6|tag:lavfi.roguedetect.length=1|tag:lavfi.roguedetect.in=47|tag:lavfi.roguedetect.return=0
++pts=7|tag:lavfi.roguedetect.hash=0000000000000000
