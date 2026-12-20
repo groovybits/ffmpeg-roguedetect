@@ -1,4 +1,4 @@
-From d0166779019c591adfdd967c8a607690b7048179 Mon Sep 17 00:00:00 2001
+From b0289819a223ee3202bb7580e35720b15135a7a0 Mon Sep 17 00:00:00 2001
 From: Christi Kennedy <groovybits@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 20:38:14 -0600
 Subject: [PATCH] avfilter: add roguedetect video filter
@@ -15,10 +15,6 @@ interruption at a cut may be missed.
 
 Exercise single and paired interruptions, metadata, hashes and
 end-of-stream draining in FATE using a generated video source.
-
-OpenAI Codex generated the C implementation, tests and documentation.
-
-Assisted-by: OpenAI Codex
 ---
  Changelog                                  |   1 +
  doc/filters.texi                           |  68 ++++
