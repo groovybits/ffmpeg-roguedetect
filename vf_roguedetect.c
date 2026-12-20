@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 GB
+ * Copyright (c) 2026 Christi Kennedy
  * SPDX-License-Identifier: LGPL-2.1-or-later
  *
  * This file is part of FFmpeg.

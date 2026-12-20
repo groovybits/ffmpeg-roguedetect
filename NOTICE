@@ -1,5 +1,5 @@
 RogueDetect for FFmpeg
-Copyright (c) 2026 GB
+Copyright (c) 2026 Christi Kennedy
 SPDX-License-Identifier: LGPL-2.1-or-later
 
 Original contributions in this repository are offered under the GNU Lesser
@@ -10,7 +10,8 @@ and licensing. The patches add the filter, documentation and FATE tests.
 The temporal detection rules come from groovybits/ndi_phash_cleaner.
 https://github.com/groovybits/ndi_phash_cleaner
 The original project's notice is preserved below. It covers that project
-and any portions reused from it.
+and any portions reused from it. The 2025 notice credits Christi Kennedy
+under her former initials.
 
 MIT License
 

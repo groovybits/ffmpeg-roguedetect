@@ -144,7 +144,7 @@ accuracy on live feeds.
 
 ## License and provenance
 
-Copyright (c) 2026 GB. Original project contributions are distributed under
+Copyright (c) 2026 Christi Kennedy. Original project contributions are distributed under
 the [GNU Lesser General Public License v2.1](LICENSE) or any later version
 (`LGPL-2.1-or-later`). The [notice](NOTICE) preserves the earlier MIT
 attribution. FFmpeg components retain their own licenses.
