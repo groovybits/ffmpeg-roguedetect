@@ -1,8 +1,8 @@
 # Metadata and reports
 
-Use FFmpeg's `metadata` filter immediately after `roguedetect` to capture machine-readable results. Every event is attached to its first suspect picture. A two-frame event produces one record.
+Place FFmpeg’s `metadata` filter immediately after `roguedetect`. Each event puts five tags on its first suspect frame. A two-frame event produces one record with `length=2`. The optional `hash` tag is independent of event detection.
 
-## Save the event times and lengths
+## Save event times and lengths
 
 ```sh
 ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 -an \
@@ -10,16 +10,16 @@ Use FFmpeg's `metadata` filter immediately after `roguedetect` to capture machin
   -f null - > events.txt
 ```
 
-The report contains five entries. The third covers frames 180 and 181.
+The recorded delivery produces five entries. The third covers frames 180 and 181.
 
 ```text
 frame:180  pts:92160   pts_time:6
 lavfi.roguedetect.length=2
 ```
 
-`pts` is the presentation timestamp in filter-link time-base units. `pts_time` expresses it in seconds. On variable-frame-rate material, use the timestamp to locate the event.
+The `pts` field is the presentation timestamp in the filter link’s time base. The `pts_time` field gives seconds. On variable-frame-rate material, use the timestamp to locate the event.
 
-## Save all fields for suspect pictures
+## Save all fields for flagged frames
 
 ```sh
 ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 -an \
@@ -36,18 +36,20 @@ lavfi.roguedetect.out=31
 lavfi.roguedetect.return=4
 ```
 
-**Use `lavfi.roguedetect.start` for the frame index.** In this command, the selector passes only flagged pictures to the printer. Its header counts those pictures from zero, so `frame:2` refers to the third event.
+**Read the original detector index from `lavfi.roguedetect.start`.** The selector sends only flagged frames to the printer. Its header counts those frames from zero, so `frame:2` means the third event. The detector saw that event at frame 180.
 
 | Key suffix | Meaning |
 |---|---|
-| `start` | Zero-based picture index since the detector initialized |
-| `length` | Number of suspect pictures, either 1 or 2 |
-| `in` | Bit distance from the preceding picture to the first suspect |
-| `out` | Bit distance from the last suspect to the following picture |
-| `return` | Bit distance between the two surrounding pictures |
-| `hash` | Optional 64-bit fingerprint written on every picture when enabled |
+| `start` | Zero-based frame index since this detector initialized |
+| `length` | One or two suspect frames |
+| `in` | Bit distance from the preceding frame to the first suspect frame |
+| `out` | Bit distance from the last suspect frame to the following frame |
+| `return` | Bit distance between the two surrounding frames |
+| `hash` | Optional 64-bit fingerprint written on every frame when enabled |
 
-## Export all fingerprints
+Each key begins with `lavfi.roguedetect.`. If two detectors are chained, the second clears the first detector’s six keys. Print the first set of results before the second detector if both reports are needed.
+
+## Export every fingerprint
 
 ```sh
 ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 -an \
@@ -62,7 +64,9 @@ frame:181  pts:92672   pts_time:6.033333
 lavfi.roguedetect.hash=97f09d4f638d9d63
 ```
 
-The commands send reports to standard output and errors to standard error. Shell redirection replaces existing files with the same names. Check FFmpeg's exit status before interpreting an empty report. Save the report separately because encoding may discard filter metadata.
+The two hashes differ by three bits. The event fields omit this interior distance, so use the fingerprint report to check a pair.
+
+Each command redirects standard output to a text file and leaves errors on standard error. Redirection replaces an existing file of the same name. Check FFmpeg’s exit status before interpreting an empty report. Keep the report separately because encoding can discard filter metadata.
 
 ---
 

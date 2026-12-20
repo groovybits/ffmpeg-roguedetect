@@ -1,21 +1,21 @@
 # Visual review
 
-Review the pictures immediately before and after a flagged interval. In the synthetic delivery, the event at six seconds starts at frame 180 and lasts two pictures.
+For each event, inspect the frame before the reported start and the frame immediately after the interval. In the generated `delivery.mp4`, the event at six seconds starts at frame 180 and lasts two frames.
 
 ## See the interruption in context
 
-![Frames 179 through 182. Two test cards interrupt a moving fractal.](images/RogueSequence.png)
+![Frames 179 through 182. Two test patterns interrupt a moving fractal.](images/RogueSequence.png)
 
-| Frame | Picture | Distance from previous frame |
+| Frame | Picture | Hash distance from previous frame |
 |---:|---|---:|
 | 179 | Fractal before the interruption | — |
-| 180 | First unexpected test card | 24 bits |
-| 181 | Second test card | 3 bits |
+| 180 | Copy of master frame 69 | 24 bits |
+| 181 | Copy of master frame 70 | 3 bits |
 | 182 | Fractal resumes | 31 bits |
 
-Frames 179 and 182 differ by just four bits. The large changes on entry and exit, followed by a close visual return, explain why `pair=6` catches this interruption.
+Frames 179 and 182 differ by four bits, within the default `match=8`. The two interior frames differ by three bits. The scan below uses `pair=6`, so it reports the pair.
 
-Recreate the four-picture strip from the project root.
+Recreate the four-frame strip from the project root.
 
 ```sh
 ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 \
@@ -23,11 +23,11 @@ Recreate the four-picture strip from the project root.
   -frames:v 1 -update 1 RogueSequence.png
 ```
 
-For another incident, use the inclusive range from `start - 1` through `start + length`. Change the tile width to three pictures for a single-frame incident. Keep the same input and upstream filters so the frame index still matches.
+For another event, use the inclusive range from `start - 1` through `start + length`. Change the tile width to three frames for a single-frame event. Keep the same input and upstream filters so the indices still refer to the same pictures.
 
 ## Make a contact sheet
 
-![Five candidates in time order. The fourth panel is a black frame.](images/RogueFrames.png)
+![The five event starts in time order. The fourth panel is a black frame.](images/RogueFrames.png)
 
 ```sh
 ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 \
@@ -35,7 +35,7 @@ For another incident, use the inclusive range from `start - 1` through `start + 
   -frames:v 1 -update 1 RogueFrames.png
 ```
 
-This command saves the first five event starts in one image. The first panel shows an intentional insert at frame 45. The others show a stale picture at 135, the start of the pair at 180, black at 225 and a mirrored picture at 315. These descriptions come from how the test clip was built. The filter identifies unusual changes without assigning a cause.
+The contact sheet shows the first frame of each event. In order, the panels show the deliberate insert at 45, an earlier frame at 135, the first of two inserted frames at 180, black at 225 and a mirrored picture at 315. These descriptions come from the fixture generator. The detector reports timing and hash distances.
 
 For a longer recording, save each event start separately in a new directory.
 
@@ -45,7 +45,7 @@ mkdir review && ./ffmpeg-rogue -v error -i fixtures/delivery.mp4 \
   -fps_mode vfr review/event-%04d.png
 ```
 
-The filenames count events in order. Use the metadata report to recover their source positions. The images contain actual footage, so check them before sharing.
+The filenames count events in order. Use the metadata report to recover their source positions. The exported images contain frames from the recording.
 
 ---
 

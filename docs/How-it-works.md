@@ -1,36 +1,40 @@
 # How it works
 
-RogueDetect looks for a picture that briefly interrupts a shot, followed by a return to a similar view. A normal cut usually fails the return test because the new shot continues. An intentional flash can pass all the checks, so the filter marks candidates for review and leaves the pictures intact.
+The detector compares a frame with its neighbors. It looks for a large change followed within one or two frames by a return to a similar picture. An intentional flash can satisfy this rule. A wrong picture at a scene cut can fail it.
 
 ## From pixels to 64 bits
 
-1. **Read brightness.** For supported YUV formats the filter uses stored luma. It takes the upper eight significant bits of higher-depth samples. For packed RGB it computes grayscale with `(9798*R + 19235*G + 3735*B + 16384) >> 15`. Alpha is ignored.
-2. **Build a thumbnail.** Each of the 32 × 32 cells averages the area it covers, weighting fractional edge pixels by coverage.
-3. **Measure structure.** An orthonormal two-dimensional DCT-II gives the lowest 8 × 8 frequency coefficients. The filter zeros the DC coefficient, which represents average brightness, then computes the mean of all 64 values.
-4. **Pack the hash.** A coefficient strictly above the mean sets a bit. Column zero occupies the least significant bit of each byte. Row zero becomes the most significant byte. The optional `hash=1` output uses 16 hexadecimal digits.
+1. **Read brightness.** For supported YUV and grayscale formats, the filter takes the upper eight significant bits of each luma sample. For packed RGB, it computes `(9798*R + 19235*G + 3735*B + 16384) >> 15`. It ignores alpha.
+2. **Average the image.** Each cell of a 32 × 32 thumbnail represents the area under it. Fractional edge pixels contribute in proportion to their coverage.
+3. **Compute the low frequencies.** The filter calculates the lowest 8 × 8 coefficients of an orthonormal two-dimensional DCT-II. It sets the DC coefficient, which represents mean brightness, to zero and averages all 64 coefficients.
+4. **Pack the hash.** A coefficient strictly above that average sets a bit. Column zero occupies the least significant bit of each byte. Row zero becomes the most significant byte. With `hash=1`, the filter writes the value as 16 hexadecimal digits.
 
-## The decision rules
+A perfectly flat picture produces a zero hash. Uniform black and white frames can therefore appear identical to the detector.
 
-Let `d(A,B)` be the count of set bits in the XOR of the two hashes. This Hamming distance ranges from 0 to 64. Let `A` be the preceding frame and `X` the first candidate.
+## Decision rules
 
-**One frame.** For the sequence `A X B`, all three conditions must hold.
+Let `d(A,B)` count the differing bits in two hashes. This Hamming distance ranges from 0 to 64. In the sequences below, `A` is the preceding frame, `B` is the frame after the candidate interval, and `X` and `Y` are the frames under review.
+
+For a single frame, `A X B`, all three conditions must hold.
 
 - `d(A,X) > threshold`
 - `d(X,B) > threshold`
 - `d(A,B) <= match`
 
-**Two frames.** If the single-frame test fails and `maxframes=2`, the filter evaluates `A X Y B`.
+If the single-frame test fails and `maxframes=2`, the filter considers `A X Y B`.
 
 - `d(A,X) > threshold`
 - `d(X,Y) <= pair`
 - `d(A,B) <= match`
-- If `d(X,Y) > 0`, the exit must also satisfy `d(Y,B) > threshold`. Identical interior hashes skip this last check.
+- When `d(X,Y) > 0`, the exit must also satisfy `d(Y,B) > threshold`. Identical interior hashes skip this last check.
 
-In the delivery fixture, frames 179–182 have distances of 24 on entry, 3 within the pair, 31 on exit and 4 on return. The default `pair=0` rejects the pair. Setting `pair=3` admits it.
+With the defaults, entry must exceed 16 bits and return can be at most 8 bits. Frames 179–182 of `delivery.mp4` measure 24 on entry, 3 within the pair, 31 on exit and 4 on return. The default `pair=0` rejects the pair. Setting `pair=3` admits it.
 
-## Timing
+## Timing and boundaries
 
-The filter retains the preceding hash and buffers up to two future pictures, about 33 ms at 60 fps. Setting `maxframes=1` halves the lookahead. It tags only the first suspect frame and passes every frame through in order with its original timestamp. It drains the queue at end of stream. An event needs a picture on each side to establish a return.
+The filter keeps the preceding hash and holds the candidate frame while waiting for up to two later frames. At 60 fps that lookahead spans about 33 ms. Setting `maxframes=1` reduces it to one frame.
+
+Each event is tagged on its first suspect frame. Every frame passes through in order with its original timestamp. At end of stream the filter tests any remaining candidates with enough context and forwards the queued frames. The first and last pictures cannot be events themselves because the decision needs a picture on each side.
 
 ---
 

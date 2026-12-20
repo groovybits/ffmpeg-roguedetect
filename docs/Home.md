@@ -1,31 +1,35 @@
 # RogueDetect guide
 
-RogueDetect marks short, unexpected changes in video as it passes through FFmpeg. The filter reports when an interruption started and how many frames it lasted. Review the pictures to decide whether the change was intentional.
+By Christi Kennedy
 
-![Color bars interrupt a fractal for two frames](images/RogueSequence.png)
+The `roguedetect` filter adds frame metadata and log entries for short interruptions in a shot. It runs in a patched FFmpeg build. Each event identifies one or two frames to review against the surrounding footage.
 
-## Start with a scan
+![Two frames from an earlier shot interrupt the fractal in delivery.mp4](images/RogueSequence.png)
 
-1. [Build the native filter](Installation.md) and verify that FFmpeg recognizes it.
-2. [Scan an export](Usage.md) and compare the event list with a corrected version.
-3. [Review the surrounding pictures](Visual-review.md) and export a contact sheet.
+## Read the log
 
-## Reference
-
-| Topic | Use it to |
-|---|---|
-| [Options and tuning](Options-and-tuning.md) | Choose a sensitivity and catch similar two-frame intrusions. |
-| [Metadata and reports](Metadata-and-reports.md) | Export timestamps, Hamming distances and fingerprints. |
-| [How it works](How-it-works.md) | Follow the DCT and the one- and two-frame decision rules. |
-| [Testing](Testing.md) | Reproduce the controlled clips, reference checks and benchmark. |
-| [Troubleshooting](Troubleshooting.md) | Diagnose missing events, false alarms and timing differences. |
-
-## Read a real event
+This entry comes from a scan of the generated `delivery.mp4` with `pair=6`.
 
 ```text
 start=180 pts=92160 time=6 length=2 in=24 out=31 return=4
 ```
 
-At six seconds the picture changes by 24 bits. Two test cards appear, followed by a 31-bit change. The original shot returns within four bits of its earlier fingerprint. The two test cards differ by three bits, so this event requires a pair tolerance of at least three with the other defaults.
+Frame 180 starts at six seconds. The event spans two frames. Their fingerprints differ by three bits. The changes into and out of the pair measure 24 and 31 bits, and the surrounding frames differ by four bits. The two inserted pictures came from frames 69 and 70 of the master.
+
+## Run a scan
+
+1. [Build the filter](Installation.md) and confirm that FFmpeg lists its six options.
+2. [Scan a recording](Usage.md) and compare the event starts in two exports.
+3. [Inspect an event](Visual-review.md) with its neighboring frames.
+
+## Reference
+
+| Guide | What it covers |
+|---|---|
+| [Options and tuning](Options-and-tuning.md) | Return distance, pair tolerance and the two sample timelines |
+| [Metadata and reports](Metadata-and-reports.md) | Frame indices, timestamps, event lengths and fingerprints |
+| [How it works](How-it-works.md) | Thumbnail generation, the hash and the decision rules |
+| [Testing](Testing.md) | Synthetic edits, OpenCV comparisons and benchmark conditions |
+| [Troubleshooting](Troubleshooting.md) | Missing events, false alarms and timing differences |
 
 [Repository](../README.md) · [Native source](../vf_roguedetect.c) · [Integration patch](../source/roguedetect.patch)

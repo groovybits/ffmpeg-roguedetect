@@ -1,27 +1,25 @@
 # Usage
 
-Use `roguedetect` to find one or two pictures that briefly interrupt a shot. The filter looks for a large change followed by a return to a visually similar picture. It preserves the decoded frames and their timestamps.
+Run the commands from the project root. The [installation guide](Installation.md) covers the patched executable and the fixture generator. To create the three sample clips, run `sh fixtures/make-fixtures.sh` with a separate `ffmpeg` that includes libx264 and with `ffprobe` on PATH.
 
-## Check the build
-
-Run these commands from the project root with the patched executable. To create the sample clips in `fixtures/`, run `sh fixtures/make-fixtures.sh` using a separate FFmpeg installation with libx264 and ffprobe.
+## Check the executable
 
 ```sh
 ./ffmpeg-rogue -hide_banner -h filter=roguedetect
 ```
 
-The help output should list `threshold`, `match`, `maxframes`, `pair`, `hash` and `log`. If FFmpeg reports an unknown filter, check that the command points to the patched executable.
+The help output should list `threshold`, `match`, `maxframes`, `pair`, `hash` and `log`. If the filter is unknown, check which executable is running.
 
-## Scan a recording
+## Scan a recording with the defaults
 
 ```sh
 ./ffmpeg-rogue -hide_banner -nostats -i fixtures/delivery.mp4 \
   -map 0:v:0 -an -vf roguedetect -f null -
 ```
 
-Replace `fixtures/delivery.mp4` with a quoted path to scan your own file. This command decodes the first video stream, skips audio and discards the video after analysis. FFmpeg writes event lines to standard error.
+Replace `fixtures/delivery.mp4` with a quoted path to scan another recording. This command decodes the first video stream, skips audio and discards the video after analysis. FFmpeg writes event lines to standard error.
 
-The sample produces four candidates with default settings. The FFmpeg log prefixes are omitted here.
+Here are the four event lines from the generated delivery, with FFmpeg’s log prefixes omitted.
 
 ```text
 start=45 pts=23040 time=1.5 length=1 in=26 out=30 return=6
@@ -30,25 +28,25 @@ start=225 pts=115200 time=7.5 length=1 in=17 out=20 return=3
 start=315 pts=161280 time=10.5 length=1 in=52 out=51 return=5
 ```
 
-At 4.5 seconds, the picture changes by 29 hash bits and changes again by 25. The pictures on either side differ by only four bits. That quick return makes frame 135 worth inspecting.
+Frame 135 starts at 4.5 seconds. The hash changes by 29 bits on entry and 25 bits on exit. Frames 134 and 136 differ by four bits, within the default return limit of eight. The generator placed a copy of frame 19 at this position.
 
-## Include similar two-frame inserts
+## Include pairs with different hashes
 
 ```sh
 ./ffmpeg-rogue -hide_banner -nostats -i fixtures/delivery.mp4 \
   -an -vf 'roguedetect=pair=6' -f null -
 ```
 
-This run also finds the two-picture interruption beginning at frame 180. Only the first picture carries the event tag.
+The scan adds one event at frame 180. The two suspect frames differ by three bits, above the default `pair=0` and within the requested `pair=6`. The filter records the event on the first frame with `length=2`.
 
-## Verify a new export
+## Compare the clean re-encode
 
 ```sh
 ./ffmpeg-rogue -hide_banner -nostats -i fixtures/redelivery.mp4 \
   -an -vf 'roguedetect=pair=6' -f null -
 ```
 
-Only frame 45 remains. It is a deliberate one-frame insert shared by both edits. Review each candidate in context. The wrong picture at frame 270 sits at a scene cut and escapes both scans because the surrounding shots differ.
+The scan of `redelivery.mp4` reports only frame 45. This deliberate one-frame insert appears in both versions. The wrong picture at frame 270 in the delivery sits at a cut and escapes both settings. The surrounding shots differ too much to satisfy the return rule.
 
 ---
 
