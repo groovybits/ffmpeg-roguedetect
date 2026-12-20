@@ -48,27 +48,39 @@
 #define BANDS 8
 #define TAG "lavfi.roguedetect."
 
+/** Source coverage of one thumbnail cell along one axis. */
 typedef struct Span {
-    int first, last;
-    float left, middle, right;
+    int first, last;           ///< Inclusive source sample indices.
+    float left, middle, right; ///< Weights of the first, interior and last samples.
 } Span;
 
+/** One input picture held until its temporal neighbors are available. */
 typedef struct Picture {
-    AVFrame *frame;
-    uint64_t hash;
-    int64_t number;
+    AVFrame *frame;  ///< Owned until forwarded or freed during teardown.
+    uint64_t hash;   ///< Low-frequency fingerprint of this picture.
+    int64_t number;  ///< Zero-based input index, independent of PTS.
 } Picture;
 
+/** Per-instance sampling tables, detection options and temporal state. */
 typedef struct RogueDetectContext {
-    const AVClass *class;
+    const AVClass *class; ///< Option class.
+
+    /** Entry, return and pair limits, lookahead and reporting options. */
     int threshold, match, maxframes, pair, hash_output, log_events;
-    Span cols[SIDE], rows[SIDE];
-    double basis[BANDS][SIDE];
+
+    Span cols[SIDE], rows[SIDE]; ///< Horizontal and vertical resampling spans.
+    double basis[BANDS][SIDE];   ///< First eight orthonormal DCT basis vectors.
+
+    /**
+     * RGB flag, pixel stride in bytes, component offsets, luma shift
+     * and flag for native-endian 16-bit storage.
+     */
     int rgb, step, offset[3], shift, wide;
-    Picture queue[3];
-    int count, have_prev, status;
-    int64_t next, status_pts;
-    uint64_t prev;
+
+    Picture queue[3];             ///< Candidate and up to two later pictures.
+    int count, have_prev, status; ///< Queue size, previous hash validity, input status.
+    int64_t next, status_pts;     ///< Next picture index and pending status timestamp.
+    uint64_t prev;                ///< Hash of the most recently forwarded frame.
 } RogueDetectContext;
 
 #define OFFSET(x) offsetof(RogueDetectContext, x)
@@ -106,7 +118,7 @@ static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
-/* Measure pixel coverage in thirty-seconds of a pixel, including partial edges. */
+/** Map each cell to its source span using units of one pixel divided by 32. */
 static void make_spans(Span dst[SIDE], int extent)
 {
     for (int i = 0; i < SIDE; i++) {
@@ -121,6 +133,7 @@ static void make_spans(Span dst[SIDE], int extent)
     }
 }
 
+/** Precompute the sample layout, area weights and DCT basis for this input. */
 static int config_input(AVFilterLink *inlink)
 {
     RogueDetectContext *s = inlink->dst->priv;
@@ -142,7 +155,7 @@ static int config_input(AVFilterLink *inlink)
     return 0;
 }
 
-/* Read the top eight significant bits. Packed RGB uses full-range gray. */
+/** Read the top eight significant bits or convert packed RGB to full-range gray. */
 static av_always_inline unsigned sample_y(const RogueDetectContext *s,
                                           const uint8_t *row, int x)
 {
@@ -156,13 +169,16 @@ static av_always_inline unsigned sample_y(const RogueDetectContext *s,
     return p[s->offset[0]];
 }
 
+/** Use the full cell weight for a span contained in a single pixel. */
 static av_always_inline float span_weight(const Span *s, int pos)
 {
     return pos == s->first ? s->left : pos == s->last ? s->right : s->middle;
 }
 
-/* Integer shrink factors use one sum and one rounding step per cell.
- * The 2x2 fast path rounds half up, matching the original NDI thumbnail. */
+/**
+ * Integer shrink factors use one sum and one rounding step per cell.
+ * The 2x2 fast path rounds half up, matching the original NDI thumbnail.
+ */
 static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
                         uint8_t dst[SIDE][SIDE])
 {
@@ -192,8 +208,10 @@ static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
     }
 }
 
-/* Keep the horizontal and vertical rounding steps of the reference
- * area resize. Contracting a multiply and add can change a rounded byte. */
+/**
+ * Keep the horizontal and vertical rounding steps of the reference
+ * area resize. Contracting a multiply and add can change a rounded byte.
+ */
 static void thumbnail(const RogueDetectContext *s, const AVFrame *pic,
                       uint8_t dst[SIDE][SIDE])
 {
@@ -231,8 +249,10 @@ static void thumbnail(const RogueDetectContext *s, const AVFrame *pic,
     }
 }
 
-/* Orthonormal DCT-II, restricted to the low 8x8 band. Removing a
- * constant from AC inputs keeps a perfectly flat picture exactly flat. */
+/**
+ * Orthonormal DCT-II, restricted to the low 8x8 band. Removing a
+ * constant from AC inputs keeps a perfectly flat picture exactly flat.
+ */
 static uint64_t fingerprint(const RogueDetectContext *s, const AVFrame *pic)
 {
     uint8_t block[SIDE][SIDE];
@@ -270,7 +290,7 @@ static uint64_t fingerprint(const RogueDetectContext *s, const AVFrame *pic)
     return hash;
 }
 
-/* Replace results from earlier instances without dropping unrelated tags. */
+/** Replace results from earlier instances without dropping unrelated tags. */
 static int clear_results(AVDictionary **metadata)
 {
     static const char *const keys[] = {
@@ -290,7 +310,7 @@ static int clear_results(AVDictionary **metadata)
     return 0;
 }
 
-/* Test A X B before A X Y B. Only X receives the event metadata. */
+/** Test a single frame before a pair and mark only the first suspect picture. */
 static int annotate(AVFilterContext *ctx)
 {
     RogueDetectContext *s = ctx->priv;
@@ -333,8 +353,10 @@ static int annotate(AVFilterContext *ctx)
     return 0;
 }
 
-/* Keep the preceding hash and delay output until the return is known.
- * At EOF, process shorter candidates and forward every remaining frame. */
+/**
+ * Keep the preceding hash and delay output until the return is known.
+ * At EOF, process shorter candidates and forward every remaining frame.
+ */
 static int activate(AVFilterContext *ctx)
 {
     RogueDetectContext *s = ctx->priv;
@@ -400,6 +422,7 @@ static int activate(AVFilterContext *ctx)
     return FFERROR_NOT_READY;
 }
 
+/** Release any pictures still queued when the graph stops early. */
 static av_cold void uninit(AVFilterContext *ctx)
 {
     RogueDetectContext *s = ctx->priv;
