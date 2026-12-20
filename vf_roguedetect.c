@@ -22,7 +22,7 @@
 /**
  * @file
  * Detect short picture interruptions by comparing perceptual hashes.
- * The temporal rules are based on groovybits/ndi_phash_cleaner.
+ * Tag the first frame of each interruption and pass all frames through.
  */
 
 #include <inttypes.h>
@@ -177,7 +177,7 @@ static av_always_inline float span_weight(const Span *s, int pos)
 
 /**
  * Integer shrink factors use one sum and one rounding step per cell.
- * The 2x2 fast path rounds half up, matching the original NDI thumbnail.
+ * For a 2x2 cell, add two before dividing the sum by four.
  */
 static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
                         uint8_t dst[SIDE][SIDE])
@@ -209,8 +209,8 @@ static void whole_cells(const RogueDetectContext *s, const AVFrame *pic,
 }
 
 /**
- * Keep the horizontal and vertical rounding steps of the reference
- * area resize. Contracting a multiply and add can change a rounded byte.
+ * Round each pass of the area resize separately. Contracting a multiply
+ * and add can change a rounded byte.
  */
 static void thumbnail(const RogueDetectContext *s, const AVFrame *pic,
                       uint8_t dst[SIDE][SIDE])
@@ -331,7 +331,7 @@ static int annotate(AVFilterContext *ctx)
         len = 2;
         back = av_popcount64(s->prev ^ q[2].hash);
         leave = av_popcount64(q[1].hash ^ q[2].hash);
-        /* The original identical-pair rule checks entry and return only.
+        /* Identical hashes require only the entry and return checks.
          * For the optional approximate pair, also require a strong exit. */
         if (back > s->match || (middle && leave <= s->threshold))
             return 0;

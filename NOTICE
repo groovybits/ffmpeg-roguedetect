@@ -7,11 +7,7 @@ General Public License, version 2.1 or (at your option) any later version.
 See LICENSE. FFmpeg material in the patches retains its original notices
 and licensing. The patches add the filter, documentation and FATE tests.
 
-The temporal detection rules come from groovybits/ndi_phash_cleaner.
-https://github.com/groovybits/ndi_phash_cleaner
-The original project's notice is preserved below. It covers that project
-and any portions reused from it. The 2025 notice credits Christi Kennedy
-under her former initials.
+MIT notice
 
 MIT License
 

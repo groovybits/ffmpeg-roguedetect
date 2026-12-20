@@ -1,20 +1,18 @@
 # RogueDetect for FFmpeg
 
-Find the frame that flashed by. `roguedetect` is a native C filter for FFmpeg that marks one- or two-frame interruptions and reports their timestamps. It preserves picture data and timing. The filter runs without OpenCV or the NDI SDK.
+By Christi Kennedy · [Interactive example](https://ensomnia.net/lab/#roguedetect)
 
-![A pair of color bars interrupts two views of the same fractal](docs/images/RogueSequence.png)
+`roguedetect` is an FFmpeg filter that flags one or two frames that interrupt a shot. It compares each frame with its neighbors and checks whether the picture returns to the same shot. It logs the start time and length of each event, adds metadata to the first flagged frame and passes the video through unchanged.
 
-At 6 seconds, two test cards interrupt a shot. The pictures on either side differ by just four hash bits. The inserted pictures differ from each other by three, so the default exact-pair check skips them. With `pair=6` the filter reports one event.
+An intentional flash can trigger the filter. A stray frame at a cut can go undetected. Review the pictures around each event before deciding whether to change the edit.
 
-```text
-start=180 pts=92160 time=6 length=2 in=24 out=31 return=4
-```
+This repository contains a C filter and two patches for building it into FFmpeg. The [9.0.1 patch](source/roguedetect.patch) is used by the build script. The [master patch](source/roguedetect-master.patch) is an unsigned draft for review against [FFmpeg 942a84b4](https://github.com/FFmpeg/FFmpeg/commit/942a84b498609c3213513f16b79865c891c4517e).
 
 [GitHub Wiki](https://github.com/groovybits/ffmpeg-roguedetect/wiki) · [Offline guide](docs/Home.md) · [Options](docs/Options-and-tuning.md) · [Metadata](docs/Metadata-and-reports.md) · [Visual review](docs/Visual-review.md) · [Test results](docs/Testing.md)
 
 ## Build and scan
 
-Tested on Apple Silicon with FFmpeg 9.0.1 and the Xcode command line tools. The build script downloads a pinned FFmpeg release, checks SHA-256 and compiles a separate `ffmpeg-rogue` executable. It leaves the system installation alone.
+The build script downloads FFmpeg 9.0.1, verifies its SHA-256 digest and builds `ffmpeg-rogue` in the project directory. The system installation stays in place. The recorded build used Apple Silicon and the Xcode command line tools. See [Installation](docs/Installation.md) for offline builds and custom configurations.
 
 ```sh
 git clone https://github.com/groovybits/ffmpeg-roguedetect.git
@@ -23,18 +21,32 @@ sh build.sh
 ./ffmpeg-rogue -hide_banner -h filter=roguedetect
 ```
 
-Scan the first video stream in your recording.
+The following command scans the first video stream and writes event lines to standard error. It skips audio and discards the decoded output. The setting `pair=6` allows the two frames of an interruption to differ by up to six hash bits. The default is `pair=0`.
 
 ```sh
 ./ffmpeg-rogue -hide_banner -nostats -i "input.mp4" \
   -map 0:v:0 -an -vf 'roguedetect=pair=6' -f null -
 ```
 
-The log goes to standard error. The null output discards the analyzed stream. To save a machine-readable report, use the [metadata commands](docs/Metadata-and-reports.md).
+For a file of event times and distances, use the [metadata commands](docs/Metadata-and-reports.md).
 
-## Try the controlled test
+## Read a detection
 
-The sample generator requires a separate `ffmpeg` with libx264 and `ffprobe` on PATH. It writes three synthetic videos to `fixtures/`. The regression script needs Python 3.10 or newer.
+![Frames 179 to 182 of delivery.mp4. Two test patterns interrupt a fractal.](docs/images/RogueSequence.png)
+
+In the synthetic `delivery.mp4`, frames 180 and 181 come from an earlier shot. With `pair=6`, the filter reports the following event.
+
+```text
+start=180 pts=92160 time=6 length=2 in=24 out=31 return=4
+```
+
+At six seconds, the hash changes by 24 bits on entry and 31 bits on exit. The pictures before and after the interruption differ by four bits. The two inserted frames differ by three bits, so the default exact-pair check misses them. The lowest `pair` value that finds them is 3.
+
+**The separate four-second `rogue.mp4` demo uses a different test.** Its default scan reports frame 30. The two frames at 90 and 91 have identical hashes, but the surrounding frames differ by nine bits. Raising `match` from its default of 8 to 9 adds one event at frame 90 with `length=2`. The [tuning guide](docs/Options-and-tuning.md) explains which pictures each option compares.
+
+## Reproduce the delivery test
+
+The generator replaces three synthetic videos in `fixtures/`. It needs a separate `ffmpeg` with libx264 and `ffprobe` on PATH. The regression script requires Python 3.10 or newer.
 
 ```sh
 sh fixtures/make-fixtures.sh
@@ -43,35 +55,31 @@ sh fixtures/make-fixtures.sh
 python3 test_native.py --ffmpeg ./ffmpeg-rogue --fixtures fixtures
 ```
 
-| Frame | Meaning | Default | With `pair=6` |
+The table compares the known edits in [the generator](fixtures/make-fixtures.sh) with the [recorded runs](results/). Frame numbers start at zero.
+
+| Frame in `delivery.mp4` | Edit | Defaults | `pair=6` |
 |---:|---|:---:|:---:|
-| 45 | Intentional insert | Flag | Flag |
-| 90 | Normal cut | Skip | Skip |
-| 135 | Earlier picture appears | Flag | Flag |
-| 180–181 | Two similar pictures intrude | Skip | Flag |
-| 225 | Black picture | Flag | Flag |
-| 270 | Wrong picture exactly at a cut | Skip | Skip |
-| 315 | Mirrored picture | Flag | Flag |
+| 45 | Intentional one-frame insert | Flagged | Flagged |
+| 90 | Cut to a new shot | Skipped | Skipped |
+| 135 | Replaced with frame 19 | Flagged | Flagged |
+| 180–181 | Replaced with frames 69 and 70 | Skipped | Flagged |
+| 225 | Replaced with black | Flagged | Flagged |
+| 270 | Replaced with frame 58 at a cut | Skipped | Skipped |
+| 315 | Mirrored horizontally | Flagged | Flagged |
 
-A flag means **review this moment**. An intentional insert can resemble a defect. Errors at cuts can escape the return test. The filter neither repairs frames nor diagnoses the hardware or encoder.
+The `pair=6` scan finds four of the five planted faults and also flags the deliberate insert. Frame 270 shows a limitation of the return check. The surrounding pictures belong to different shots, so the filter misses the substitution. A reviewer needs the edit context to judge each event.
 
-## Source and verification
+## Implementation and scope
 
-The implementation builds on the temporal comparison in [ndi_phash_cleaner](https://github.com/groovybits/ndi_phash_cleaner). The [C source](vf_roguedetect.c) computes a 64-bit DCT hash. The [integration patch](source/roguedetect.patch) adds the filter, build registration and FFmpeg documentation. The [installation guide](docs/Installation.md) covers offline builds and integration into another FFmpeg build.
+The [filter](vf_roguedetect.c) computes a 32 × 32 grayscale thumbnail and the lowest 8 × 8 coefficients of its discrete cosine transform. The filter retains the previous hash and looks ahead by up to two frames. It runs without OpenCV.
 
-The [recorded runs](results/) cover 25 regression tests, 20 pixel formats and 4,103 exact fingerprint comparisons against OpenCV. These checks use synthetic material. Real recordings still need visual review.
+The [recorded tests](docs/Testing.md) cover 25 regression checks, 20 pixel formats and 4,103 exact fingerprint comparisons with OpenCV. These results describe synthetic inputs. They do not establish detection accuracy on live feeds. Pixel conversion and floating-point rounding can affect hashes.
 
 ## FFmpeg integration
 
-The default build uses the [9.0.1 patch](source/roguedetect.patch). The
-[master patch](source/roguedetect-master.patch) is a separate, unsigned
-review draft for [FFmpeg 942a84b4](https://github.com/FFmpeg/FFmpeg/commit/942a84b498609c3213513f16b79865c891c4517e).
-Use one patch per checkout. Both include the same C file, filter registration,
-Texinfo manual and a synthetic FATE test. The master patch also updates
-the libavfilter minor version and Changelog.
+Apply one patch per checkout. Both patches include the same C source, filter registration, Texinfo manual entry and synthetic FATE test. The master draft also increments the libavfilter minor version and updates the Changelog.
 
-From a clean FFmpeg checkout at that revision, with this repository
-in the adjacent directory named `ffmpeg-roguedetect`, run the following.
+For the master draft, start in a clean FFmpeg checkout at the pinned revision above. Place this repository beside it in a directory named `ffmpeg-roguedetect`.
 
 ```sh
 patchfile=../ffmpeg-roguedetect/source/roguedetect-master.patch
@@ -84,38 +92,21 @@ make fate-filter-metadata-roguedetect
 make -j4 fate fate-build fate-hw
 ```
 
-The focused test generates all eight frames locally. It checks a pair,
-a single interruption at the last possible position, hashes, timestamps
-and draining. For the external tests, sync the official samples into a
-dedicated directory with `make fate-rsync SAMPLES=/path/to/fate-suite`,
-then use `make -j4 fate fate-build SAMPLES=/path/to/fate-suite`.
-The [manual Linux workflow](.github/workflows/ffmpeg-fate.yml) builds
-a separate test configuration with GPL components, assertions and
-memory poisoning. It does not publish binaries or submit results.
+The focused FATE test generates eight frames locally. It checks a pair, a single interruption at the last eligible position, fingerprints, timestamps and queue draining. For tests that need external samples, run `make fate-rsync SAMPLES=/path/to/fate-suite` with a dedicated directory, then `make -j4 fate fate-build SAMPLES=/path/to/fate-suite`.
 
-From this repository, `python3 test_edges.py ./ffmpeg-rogue` checks
-metadata isolation between chained detectors and padding in 10- and
-12-bit grayscale samples. A second detector replaces the first one's
-six result keys. Other frame metadata passes through. The C harness
-in [test_push.c](test_push.c) exercises applications that push frames
-through libavfilter without requesting more input from the sink.
+The [manual Linux workflow](.github/workflows/ffmpeg-fate.yml) uses a separate configuration with GPL components, assertions and memory poisoning. It builds and tests locally on the runner without publishing binaries or submitting results.
 
 ### Detector regression checks
 
-The command below runs a reference implementation of the temporal rules
-against every four-picture sequence drawn from five fixed images.
-Each run checks 30,000 frames across 12 option combinations. It also
-checks frame order, nonuniform timestamps and the six metadata fields.
+From this repository, `python3 test_edges.py ./ffmpeg-rogue` checks unused bits in 10- and 12-bit grayscale samples and metadata handling in chained detectors. A second detector clears the six result keys from the first and preserves unrelated metadata.
+
+The sequence test compares the filter against a Python implementation of the decision rules. It uses all 625 four-picture combinations of five fixed images. Across 12 settings it checks 30,000 frames, including their order, nonuniform timestamps and six metadata fields.
 
 ```sh
 python3 test_sequences.py ./ffmpeg-rogue
 ```
 
-The API harness exercises both lookahead modes for streams of zero to
-twelve frames, with individual and batched pushes. A sink requesting
-more input can mask a missed activation, so the harness reads only
-already available frames and checks for EOF. On Apple Silicon, set
-`tree` to the configured FFmpeg source directory printed by the build.
+The [C harness](test_push.c) checks both lookahead settings for streams of zero to twelve frames, with individual and batched pushes. It reads only frames already available at the sink and verifies end of stream. This catches a missing activation that a new downstream request could hide. On Apple Silicon, set `tree` to the configured FFmpeg source directory printed by the build.
 
 ```sh
 clang -std=c17 -Wall -Wextra -Werror -I"$tree" test_push.c \
@@ -125,31 +116,6 @@ clang -std=c17 -Wall -Wextra -Werror -I"$tree" test_push.c \
 ./test_push
 ```
 
-### Design and review notes
+## License
 
-A cut detector reports a large transition. RogueDetect requires a
-similar picture on the far side of the candidate interval. This helps
-separate a brief interruption from the start of a new shot. The strict
-pair rule preserves the original detector's behavior. Similar but
-nonidentical pairs must also have a strong change on exit.
-
-The area averages preserve the reference resize's edge weights and
-rounding. A fixed 32 by 32 thumbnail and a partial DCT avoid a second
-full-size frame buffer or a dependency on a separate image library.
-Only the low 8 by 8 coefficients are needed. The detector keeps a
-previous hash and delays output by at most two pictures. Results
-near a rounding boundary can depend on pixel conversion and compiler
-floating-point behavior. Test-vector agreement does not establish
-accuracy on live feeds.
-
-## License and provenance
-
-Copyright (c) 2026 Christi Kennedy. Original project contributions are distributed under
-the [GNU Lesser General Public License v2.1](LICENSE) or any later version
-(`LGPL-2.1-or-later`). The [notice](NOTICE) preserves the earlier MIT
-attribution. FFmpeg components retain their own licenses.
-
-The detection rules come from [ndi_phash_cleaner](https://github.com/groovybits/ndi_phash_cleaner).
-OpenAI Codex generated the native implementation, tests and documentation
-using those rules and project instructions. The upstream patch is a draft
-for human review. It has no developer sign-off or upstream endorsement.
+Copyright (c) 2026 Christi Kennedy. [LGPL-2.1-or-later](LICENSE). See [NOTICE](NOTICE) for copyright and license notices.

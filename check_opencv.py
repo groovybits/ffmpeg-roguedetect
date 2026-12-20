@@ -8,7 +8,7 @@
 
 Use a stream with fixed dimensions. The default mode compares the video's
 8-bit Y plane directly. Packed modes send identical raw pixels to both
-implementations, including the original NDI BGRA-to-gray conversion step.
+implementations so the comparison includes grayscale conversion.
 The filter itself never depends on this checker or OpenCV.
 """
 import argparse
